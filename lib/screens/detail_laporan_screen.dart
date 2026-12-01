@@ -613,25 +613,26 @@ class _DetailLaporanScreenState extends State<DetailLaporanScreen> {
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800)),
                           const SizedBox(height: 9),
-                          SizedBox(
-                            height: 205,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: laporan.media.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(width: 10),
-                              itemBuilder: (context, index) {
-                                final media = laporan.media[index];
-                                final width = laporan.media.length == 1
-                                    ? MediaQuery.sizeOf(context).width - 40
-                                    : 278.0;
-                                return _LaporanMediaCard(
-                                  media: media,
-                                  width: width,
-                                  onOpenPhoto: () => _openPhoto(media.url),
-                                );
-                              },
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            padding: EdgeInsets.zero,
+                            itemCount: laporan.media.length,
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: laporan.media.length == 1 ? 1 : 2,
+                              crossAxisSpacing: 10,
+                              mainAxisSpacing: 10,
+                              childAspectRatio:
+                                  laporan.media.length == 1 ? 1.62 : 1.25,
                             ),
+                            itemBuilder: (context, index) {
+                              final media = laporan.media[index];
+                              return _LaporanMediaCard(
+                                media: media,
+                                onOpenPhoto: () => _openPhoto(media.url),
+                              );
+                            },
                           ),
                           const SizedBox(height: 12),
                         ] else if (laporan.hasPhoto) ...[
@@ -1170,12 +1171,10 @@ class _KomentarItem extends StatelessWidget {
 
 class _LaporanMediaCard extends StatelessWidget {
   final LaporanMedia media;
-  final double width;
   final VoidCallback onOpenPhoto;
 
   const _LaporanMediaCard({
     required this.media,
-    required this.width,
     required this.onOpenPhoto,
   });
 
@@ -1184,8 +1183,8 @@ class _LaporanMediaCard extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: SizedBox(
-        width: width,
-        height: 205,
+        width: double.infinity,
+        height: double.infinity,
         child: media.isVideo
             ? Center(child: ReportVideoPlayer(url: media.url))
             : GestureDetector(
