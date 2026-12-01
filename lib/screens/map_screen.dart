@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import '../app_colors.dart';
 import '../services/laporan_service.dart';
+import '../services/risk_analysis_service.dart';
 import '../services/saved_location_service.dart';
 import '../models/laporan_model.dart';
 import '../models/saved_location_model.dart';
@@ -40,6 +41,10 @@ class _MapScreenState extends State<MapScreen> {
   StreamSubscription<Position>? _positionSub;
   StreamSubscription<List<SavedLocationModel>>? _savedLocationSub;
   List<LaporanModel> _laporan = [];
+  List<CircleMarker> _riskCircles = const [];
+  List<Polyline> _riskRouteLines = const [];
+  RiskTimePeriod _selectedRiskPeriod =
+      RiskTimePeriodLabel.forDateTime(DateTime.now());
   List<SavedLocationModel> _savedLocations = [];
   List<_PlaceSuggestion> _suggestions = [];
   LaporanModel? _selectedLaporan;
@@ -72,7 +77,14 @@ class _MapScreenState extends State<MapScreen> {
   void initState() {
     super.initState();
     LaporanService.streamAll().listen((list) {
-      if (mounted) setState(() => _laporan = list);
+      if (mounted) {
+        setState(() {
+          _laporan = list;
+          _riskCircles = _buildRiskCircles(list, _selectedRiskPeriod);
+          _riskRouteLines =
+              _route == null ? const [] : _buildRiskRoutePolylines(_route!);
+        });
+      }
     });
     _savedLocationSub = SavedLocationService.streamAll().listen((list) {
       if (mounted) setState(() => _savedLocations = list);
@@ -91,8 +103,82 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   List<LaporanModel> get _begalReports => _laporan
-      .where((l) => l.geoPoint != null && l.kategori.toLowerCase() == 'begal')
+      .where((l) =>
+          l.geoPoint != null &&
+          l.kategori.toLowerCase() == 'begal' &&
+          _selectedRiskPeriod.contains(l.occurredAt))
       .toList();
+
+  List<CircleMarker> _buildRiskCircles(
+    List<LaporanModel> reports,
+    RiskTimePeriod period,
+  ) {
+    final circles = <CircleMarker>[];
+    for (final report in reports) {
+      final geo = report.geoPoint;
+      if (geo == null || !period.contains(report.occurredAt)) continue;
+      final point = LatLng(geo.latitude, geo.longitude);
+      final estimate = RiskAnalysisService.estimate(
+        point: point,
+        reports: reports,
+        period: period,
+      );
+      if (estimate.band == RiskBand.noData) continue;
+      final opacity = switch (estimate.band) {
+        RiskBand.high => 0.22,
+        RiskBand.medium => 0.17,
+        RiskBand.low => 0.11,
+        RiskBand.noData => 0.0,
+      };
+      circles.add(CircleMarker(
+        point: point,
+        radius: RiskAnalysisService.bandwidthMeters,
+        useRadiusInMeter: true,
+        color: estimate.band.color.withValues(alpha: opacity),
+      ));
+    }
+    return circles;
+  }
+
+  List<Polyline> _buildRiskRoutePolylines(_SafeRoute route) {
+    if (route.points.length < 2) return const [];
+    final lines = <Polyline>[];
+    for (var i = 0; i < route.points.length - 1; i++) {
+      final start = route.points[i];
+      final end = route.points[i + 1];
+      final midpoint = LatLng(
+        (start.latitude + end.latitude) / 2,
+        (start.longitude + end.longitude) / 2,
+      );
+      final estimate = RiskAnalysisService.estimate(
+        point: midpoint,
+        reports: _laporan,
+        period: _selectedRiskPeriod,
+      );
+      lines.add(Polyline(
+        points: [start, end],
+        strokeWidth: 8,
+        color: estimate.band.color,
+        borderStrokeWidth: 2,
+        borderColor: Colors.white,
+      ));
+    }
+    return lines;
+  }
+
+  void _selectRiskPeriod(RiskTimePeriod period) {
+    if (_selectedRiskPeriod == period) return;
+    final shouldRecalculateRoute = _route != null &&
+        _fromCtrl.text.trim().isNotEmpty &&
+        _toCtrl.text.trim().isNotEmpty;
+    setState(() {
+      _selectedRiskPeriod = period;
+      _riskCircles = _buildRiskCircles(_laporan, period);
+      _riskRouteLines =
+          _route == null ? const [] : _buildRiskRoutePolylines(_route!);
+    });
+    if (shouldRecalculateRoute) unawaited(_searchRoute());
+  }
 
   Future<void> _searchRoute() async {
     final from = _fromCtrl.text.trim();
@@ -117,7 +203,10 @@ class _MapScreenState extends State<MapScreen> {
       final end = _toPoint ?? await _geocode(to);
       final safeRoute = await _buildSafeRoute(start, end);
       if (!mounted) return;
-      setState(() => _route = safeRoute);
+      setState(() {
+        _route = safeRoute;
+        _riskRouteLines = _buildRiskRoutePolylines(safeRoute);
+      });
       _fitRoute(safeRoute.points);
     } catch (e) {
       if (mounted) {
@@ -835,6 +924,7 @@ class _MapScreenState extends State<MapScreen> {
       final oldNav = _nav;
       setState(() {
         _route = fresh;
+        _riskRouteLines = _buildRiskRoutePolylines(fresh);
         _nav = _buildNavController(fresh);
       });
       oldNav?.dispose();
@@ -1433,6 +1523,8 @@ class _MapScreenState extends State<MapScreen> {
                 ),
                 children: [
                   const OpenStreetMapTileLayer(),
+                  if (_riskCircles.isNotEmpty)
+                    CircleLayer(circles: _riskCircles),
                   if (_route != null)
                     PolylineLayer(
                       polylines: [
@@ -1441,13 +1533,7 @@ class _MapScreenState extends State<MapScreen> {
                           strokeWidth: 13,
                           color: Colors.white,
                         ),
-                        Polyline(
-                          points: _route!.points,
-                          strokeWidth: 9,
-                          color: _route!.isSafer
-                              ? const Color(0xFF1A73E8)
-                              : AppColors.red,
-                        ),
+                        ..._riskRouteLines,
                       ],
                     ),
                   MarkerLayer(markers: _buildMarkers()),
@@ -1614,6 +1700,7 @@ class _MapScreenState extends State<MapScreen> {
                       onClear: () {
                         setState(() {
                           _route = null;
+                          _riskRouteLines = const [];
                           _routeError = null;
                           _suggestions = [];
                         });
@@ -1650,6 +1737,38 @@ class _MapScreenState extends State<MapScreen> {
                         ],
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    _RiskTimeSelector(
+                      selected: _selectedRiskPeriod,
+                      onSelected: _selectRiskPeriod,
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        for (final band in [
+                          RiskBand.high,
+                          RiskBand.medium,
+                          RiskBand.low,
+                          RiskBand.noData,
+                        ])
+                          _RiskLegendItem(band: band),
+                      ],
+                    ),
+                    if (!_laporan.any((report) =>
+                        report.geoPoint != null &&
+                        _selectedRiskPeriod.contains(report.occurredAt))) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Belum ada data laporan untuk waktu ${_selectedRiskPeriod.label.toLowerCase()}.',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11,
+                          color: AppColors.text2,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -3270,6 +3389,149 @@ class _DangerPoint {
   final double distanceMeters;
 
   const _DangerPoint(this.point, this.laporan, this.distanceMeters);
+}
+
+class _RiskTimeSelector extends StatelessWidget {
+  final RiskTimePeriod selected;
+  final ValueChanged<RiskTimePeriod> onSelected;
+
+  const _RiskTimeSelector({required this.selected, required this.onSelected});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+      decoration: BoxDecoration(
+        color: const Color(0xF7FFFFFF),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.schedule_rounded,
+                  color: Color(0xFF344054), size: 15),
+              const SizedBox(width: 5),
+              Text(
+                'Waktu perjalanan',
+                style: GoogleFonts.plusJakartaSans(
+                  color: const Color(0xFF344054),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 7),
+          Row(
+            children: [
+              for (final period in RiskTimePeriod.values) ...[
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      right: period == RiskTimePeriod.values.last ? 0 : 6,
+                    ),
+                    child: _RiskPeriodChip(
+                      period: period,
+                      selected: period == selected,
+                      onTap: () => onSelected(period),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RiskPeriodChip extends StatelessWidget {
+  final RiskTimePeriod period;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _RiskPeriodChip({
+    required this.period,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? const Color(0xFF263F5B) : const Color(0xFFF3F5F7),
+      borderRadius: BorderRadius.circular(11),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 3),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                period.label,
+                style: GoogleFonts.plusJakartaSans(
+                  color: selected ? Colors.white : const Color(0xFF475467),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                period.hours,
+                style: GoogleFonts.plusJakartaSans(
+                  color: selected ? Colors.white70 : const Color(0xFF667085),
+                  fontSize: 8,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RiskLegendItem extends StatelessWidget {
+  final RiskBand band;
+
+  const _RiskLegendItem({required this.band});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: band.color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          band.label,
+          style: GoogleFonts.plusJakartaSans(
+            color: const Color(0xFF475467),
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 enum _RouteFieldType { from, to }

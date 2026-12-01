@@ -28,6 +28,7 @@ class LaporanModel {
   final String? videoUrl;
   final List<LaporanMedia> media;
   final DateTime createdAt;
+  final DateTime occurredAt;
   final GeoPoint? geoPoint;
   final int konfirmasi; // vote "Beneran Ada"
   final int hoax; // vote "Hoax Nih"
@@ -45,11 +46,12 @@ class LaporanModel {
     this.videoUrl,
     this.media = const [],
     required this.createdAt,
+    DateTime? occurredAt,
     this.geoPoint,
     this.konfirmasi = 0,
     this.hoax = 0,
     this.voters = const {},
-  });
+  }) : occurredAt = occurredAt ?? createdAt;
 
   double get verifikasiPersen {
     final total = konfirmasi + hoax;
@@ -69,6 +71,7 @@ class LaporanModel {
       'videoUrl': videoUrl,
       'media': media.map((item) => item.toMap()).toList(),
       'createdAt': FieldValue.serverTimestamp(),
+      'occurredAt': Timestamp.fromDate(occurredAt),
       'geoPoint': geoPoint,
       'konfirmasi': konfirmasi,
       'hoax': hoax,
@@ -119,6 +122,9 @@ class LaporanModel {
       videoUrl: d['videoUrl'],
       media: media,
       createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      occurredAt: (d['occurredAt'] as Timestamp?)?.toDate() ??
+          (d['createdAt'] as Timestamp?)?.toDate() ??
+          DateTime.now(),
       geoPoint: d['geoPoint'],
       konfirmasi: (d['konfirmasi'] as num?)?.toInt() ?? 0,
       hoax: (d['hoax'] as num?)?.toInt() ?? 0,
