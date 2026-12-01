@@ -7,8 +7,9 @@ build_apk_uji:
   stage: candidate
   image: ghcr.io/cirruslabs/flutter:stable
   script:
+    - test -n "$MAPTILER_API_KEY" || (echo "Set MAPTILER_API_KEY in GitLab CI/CD variables." && exit 1)
     - flutter pub get
-    - flutter build apk --release --build-number "$CI_PIPELINE_IID"
+    - flutter build apk --release --build-number "$CI_PIPELINE_IID" --dart-define="MAPTILER_API_KEY=$MAPTILER_API_KEY"
   artifacts:
     name: "SafeZone-candidate-$CI_PIPELINE_IID"
     paths:
@@ -24,8 +25,9 @@ build_apk_rilis:
   script:
     - 'APP_VERSION=$(sed -n "s/^version: \([^+]*\).*/\1/p" pubspec.yaml)'
     - 'test "v$APP_VERSION" = "$CI_COMMIT_TAG"'
+    - test -n "$MAPTILER_API_KEY" || (echo "Set MAPTILER_API_KEY in GitLab CI/CD variables." && exit 1)
     - flutter pub get
-    - flutter build apk --release --build-number "$CI_PIPELINE_IID"
+    - flutter build apk --release --build-number "$CI_PIPELINE_IID" --dart-define="MAPTILER_API_KEY=$MAPTILER_API_KEY"
   artifacts:
     name: "SafeZone-$CI_COMMIT_TAG"
     paths:
