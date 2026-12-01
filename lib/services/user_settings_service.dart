@@ -49,6 +49,16 @@ class UserSettingsService {
     await prefs.setBool(_key('notifications.sound'), enabled);
   }
 
+  static Future<bool> getNightSafetyReminderEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_key('notifications.night_safety_reminder')) ?? true;
+  }
+
+  static Future<void> setNightSafetyReminderEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_key('notifications.night_safety_reminder'), enabled);
+  }
+
   static Future<List<EmergencyContact>> loadEmergencyContacts() async {
     final prefs = await SharedPreferences.getInstance();
     final encoded = prefs.getString(_key('emergency_contacts'));
@@ -63,7 +73,8 @@ class UserSettingsService {
           ? decoded
               .whereType<Map>()
               .map(EmergencyContact.fromMap)
-              .where((contact) => contact.name.isNotEmpty && contact.phone.isNotEmpty)
+              .where((contact) =>
+                  contact.name.isNotEmpty && contact.phone.isNotEmpty)
               .toList()
           : <EmergencyContact>[];
       emergencyContacts.value = List.unmodifiable(contacts);
