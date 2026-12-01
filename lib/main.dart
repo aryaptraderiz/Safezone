@@ -9,6 +9,7 @@ import 'firebase_options.dart';
 import 'app_colors.dart';
 import 'services/auth_service.dart';
 import 'services/notification_service.dart';
+import 'services/user_settings_service.dart';
 import 'screens/home_screen.dart';
 import 'screens/map_screen.dart';
 import 'screens/lapor_screen.dart';
@@ -301,6 +302,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     try {
       await NotificationService.init();
       await NotificationService.requestPermission();
+      if (await UserSettingsService.getNightSafetyReminderEnabled()) {
+        await NotificationService.setNightSafetyReminderEnabled(true);
+      }
     } catch (error) {
       debugPrint('Notification initialization failed: $error');
     }

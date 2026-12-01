@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../app_colors.dart';
 import '../services/auth_service.dart';
 import '../services/laporan_service.dart';
+import '../services/notification_service.dart';
 import '../services/user_settings_service.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -23,6 +24,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _profilePhotoUrl;
   bool _reportNotifications = true;
   bool _notificationSound = true;
+  bool _nightSafetyReminder = true;
   List<EmergencyContact> _contacts = const [];
   bool _loadingSettings = true;
   int _settingsLoadGeneration = 0;
@@ -59,13 +61,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final results = await Future.wait<Object>([
         UserSettingsService.getReportNotificationsEnabled(),
         UserSettingsService.getNotificationSoundEnabled(),
+        UserSettingsService.getNightSafetyReminderEnabled(),
         UserSettingsService.loadEmergencyContacts(),
       ]);
       if (!mounted || generation != _settingsLoadGeneration) return;
       setState(() {
         _reportNotifications = results[0] as bool;
         _notificationSound = results[1] as bool;
-        _contacts = results[2] as List<EmergencyContact>;
+        _nightSafetyReminder = results[2] as bool;
+        _contacts = results[3] as List<EmergencyContact>;
         _loadingSettings = false;
       });
 
@@ -332,6 +336,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _editNotifications() async {
     var reports = _reportNotifications;
     var sound = _notificationSound;
+    var nightReminder = _nightSafetyReminder;
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -356,6 +361,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ? (value) => setDialogState(() => sound = value)
                     : null,
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Pengingat waspada malam'),
+                subtitle: const Text('Setiap hari pukul 20.00 waktu ponsel.'),
+                value: nightReminder,
+                onChanged: (value) =>
+                    setDialogState(() => nightReminder = value),
+              ),
             ],
           ),
           actions: [
@@ -374,10 +387,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (saved != true) return;
     await UserSettingsService.setReportNotificationsEnabled(reports);
     await UserSettingsService.setNotificationSoundEnabled(sound);
+    await UserSettingsService.setNightSafetyReminderEnabled(nightReminder);
+    await NotificationService.setNightSafetyReminderEnabled(nightReminder);
     if (mounted) {
       setState(() {
         _reportNotifications = reports;
         _notificationSound = sound;
+        _nightSafetyReminder = nightReminder;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Pengaturan notifikasi disimpan.')),
@@ -927,7 +943,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         subtitle: _loadingSettings
                             ? 'Memuat pengaturan...'
                             : _reportNotifications
-                                ? 'Laporan aktif${_notificationSound ? ' · Suara aktif' : ''}'
+                                ? 'Laporan aktif${_notificationSound ? ' · Suara aktif' : ''}${_nightSafetyReminder ? ' · Pengingat malam aktif' : ''}'
                                 : 'Notifikasi laporan nonaktif',
                         onTap: _editNotifications,
                       ),
