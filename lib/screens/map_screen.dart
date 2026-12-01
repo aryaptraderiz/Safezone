@@ -181,6 +181,126 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _showRiskInfo() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.cream2,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.cream,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: const Icon(
+                      Icons.info_outline_rounded,
+                      color: AppColors.slate,
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Tentang risiko di peta',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: AppColors.text,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup informasi',
+                    onPressed: () => Navigator.pop(sheetContext),
+                    icon: const Icon(Icons.close_rounded),
+                    color: AppColors.text2,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Warna peta memperkirakan tingkat risiko dari laporan warga di sekitar lokasi dan ruas rute.',
+                style: GoogleFonts.plusJakartaSans(
+                  color: AppColors.text2,
+                  fontSize: 13,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _RiskInfoRow(
+                band: RiskBand.high,
+                title: 'Merah · indikasi tinggi',
+                detail:
+                    'Laporan berdekatan cukup banyak dan didukung konfirmasi.',
+              ),
+              _RiskInfoRow(
+                band: RiskBand.medium,
+                title: 'Kuning · indikasi sedang',
+                detail: 'Ada laporan yang perlu diperhatikan di area tersebut.',
+              ),
+              _RiskInfoRow(
+                band: RiskBand.low,
+                title: 'Hijau · indikasi rendah',
+                detail:
+                    'Data laporan yang tersedia menunjukkan indikasi lebih rendah.',
+              ),
+              _RiskInfoRow(
+                band: RiskBand.noData,
+                title: 'Abu-abu · data belum cukup',
+                detail:
+                    'Belum ada cukup laporan untuk memperkirakan risikonya.',
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.redLighter,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  'Analisis mengikuti jam lokal HP secara otomatis. Warna adalah indikasi dari laporan yang tersedia, bukan jaminan bahwa suatu tempat aman atau berbahaya.',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: AppColors.text2,
+                    fontSize: 12,
+                    height: 1.45,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _syncRiskPeriodWithDeviceClock() {
     final period = RiskTimePeriodLabel.forDateTime(DateTime.now());
     if (_selectedRiskPeriod == period) return;
@@ -1765,6 +1885,17 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                           RiskBand.noData,
                         ])
                           _RiskLegendItem(band: band),
+                        IconButton(
+                          tooltip: 'Informasi risiko peta',
+                          onPressed: _showRiskInfo,
+                          style: IconButton.styleFrom(
+                            foregroundColor: AppColors.slate,
+                            backgroundColor: Colors.white,
+                            minimumSize: const Size(40, 40),
+                          ),
+                          icon:
+                              const Icon(Icons.info_outline_rounded, size: 18),
+                        ),
                       ],
                     ),
                   ],
@@ -3414,6 +3545,66 @@ class _RiskLegendItem extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _RiskInfoRow extends StatelessWidget {
+  final RiskBand band;
+  final String title;
+  final String detail;
+
+  const _RiskInfoRow({
+    required this.band,
+    required this.title,
+    required this.detail,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: band.color,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: AppColors.text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  detail,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: AppColors.text2,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
