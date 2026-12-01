@@ -931,7 +931,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   Future<void> _goToMyLocation({bool silent = false}) async {
     final known = _currentPosition;
     if (known != null && mounted) {
-      setState(() => _followUser = true);
+      _followUser = true;
       _mapController.move(known, 17);
     }
     if (_locating) return;
@@ -1992,7 +1992,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                         : 30,
             right: 16,
             child: GestureDetector(
-              onTap: () => _goToMyLocation(),
+              onTapDown: (_) => unawaited(_goToMyLocation()),
               child: Container(
                 width: 44,
                 height: 44,
