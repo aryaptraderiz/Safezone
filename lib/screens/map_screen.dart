@@ -875,7 +875,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   /// sebagai titik asal default ("Lokasi saya"). Kalau izin/GPS tidak ada,
   /// peta tetap di area default tanpa pesan error.
   Future<void> _locateOnStart() async {
-    unawaited(_startLocationStream());
     await _goToMyLocation(silent: true);
     final here = _currentPosition;
     if (!mounted || here == null) return;
@@ -884,15 +883,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         _fromCtrl.text = 'Lokasi saya';
         _fromPoint = here;
       });
-    }
-  }
-
-  Future<void> _startLocationStream() async {
-    try {
-      if (!await _ensureLocationPermission(silent: true)) return;
-      await _listenForPositionUpdates(accuracy: LocationAccuracy.medium);
-    } catch (error) {
-      debugPrint('Could not start location stream: $error');
     }
   }
 
@@ -939,15 +929,38 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   /// Ambil posisi GPS sekarang lalu arahkan kamera ke sana. Dipakai saat peta
   /// dibuka dan oleh tombol lokasi (target merah) di kanan bawah.
   Future<void> _goToMyLocation({bool silent = false}) async {
+    final known = _currentPosition;
+    if (known != null && mounted) {
+      setState(() => _followUser = true);
+      _mapController.move(known, 17);
+    }
     if (_locating) return;
     _locating = true;
     try {
       final allowed = await _ensureLocationPermission(silent: silent);
       if (!allowed) return;
 
+      // Mulai stream setelah izin dipastikan supaya saat pertama membuka map
+      // tidak ada dua permintaan izin GPS yang berjalan bersamaan.
+      unawaited(_listenForPositionUpdates(accuracy: LocationAccuracy.medium));
+
+      // Pakai posisi cache dulu agar kamera langsung mendekat sambil menunggu
+      // pembacaan GPS terbaru.
+      if (_currentPosition == null) {
+        final lastKnown = await _readLastKnownPosition();
+        if (lastKnown != null && mounted) {
+          _followUser = true;
+          _updateCurrentPosition(lastKnown);
+          _mapController.move(
+            LatLng(lastKnown.latitude, lastKnown.longitude),
+            17,
+          );
+        }
+      }
+
       final pos = await _readDevicePosition();
       if (pos == null) {
-        if (!silent && mounted) {
+        if (!silent && mounted && _currentPosition == null) {
           _showRouteError(
             'Lokasi belum didapat. Pastikan izin lokasi aplikasi aktif, lalu coba lagi di area terbuka.',
           );
@@ -973,6 +986,25 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     } finally {
       _locating = false;
     }
+  }
+
+  Future<Position?> _readLastKnownPosition() async {
+    try {
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null) return lastKnown;
+    } catch (_) {
+      // Coba provider Android alternatif di bawah.
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        return await Geolocator.getLastKnownPosition(
+          forceAndroidLocationManager: true,
+        );
+      } catch (_) {
+        // Tidak ada cache lokasi; lanjutkan membaca fix baru.
+      }
+    }
+    return null;
   }
 
   Future<bool> _ensureLocationPermission({bool silent = false}) async {
