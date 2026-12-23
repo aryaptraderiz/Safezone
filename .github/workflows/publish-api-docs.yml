@@ -30,6 +30,7 @@ jobs:
       - name: Prepare Swagger site
         run: |
           mkdir -p public/api
+          cp cloudflare/docs/root.html public/index.html
           cp cloudflare/docs/index.html public/api/index.html
           cp cloudflare/docs/openapi.yaml public/api/openapi.yaml
 
