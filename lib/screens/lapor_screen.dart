@@ -26,6 +26,7 @@ class LaporScreen extends StatefulWidget {
 
 class _LaporScreenState extends State<LaporScreen> {
   int? _selectedKat;
+  DateTime _occurredAt = DateTime.now();
   final _descCtrl = TextEditingController();
   final _lokasiCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
@@ -208,6 +209,36 @@ class _LaporScreenState extends State<LaporScreen> {
     });
   }
 
+  Future<void> _chooseOccurrenceTime() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _occurredAt.isAfter(now) ? now : _occurredAt,
+      firstDate: DateTime(now.year - 10),
+      lastDate: now,
+      helpText: 'Pilih tanggal kejadian',
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_occurredAt),
+      helpText: 'Pilih jam kejadian',
+    );
+    if (time == null || !mounted) return;
+    final selected = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
+    if (selected.isAfter(now)) {
+      _toast('Waktu kejadian tidak boleh melewati waktu sekarang.');
+      return;
+    }
+    setState(() => _occurredAt = selected);
+  }
+
   Future<void> _handleKirim() async {
     if (_selectedKat == null) {
       _toast('Pilih kategori laporan dulu ya!');
@@ -321,6 +352,7 @@ class _LaporScreenState extends State<LaporScreen> {
         videoUrl: videoUrl,
         media: uploadedMedia,
         createdAt: DateTime.now(),
+        occurredAt: _occurredAt,
         geoPoint:
             GeoPoint(_selectedLocation!.latitude, _selectedLocation!.longitude),
       );
@@ -330,6 +362,7 @@ class _LaporScreenState extends State<LaporScreen> {
       // Reset form
       setState(() {
         _selectedKat = null;
+        _occurredAt = DateTime.now();
         _selectedMedia.clear();
         _selectedLocation = null;
         _suggestions = [];
@@ -540,6 +573,54 @@ class _LaporScreenState extends State<LaporScreen> {
                                                 color: AppColors.text)),
                                       ],
                                     ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      _WCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _CLabel('Waktu Kejadian'),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Dipakai untuk menghitung pola risiko per jam.',
+                              style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12, color: AppColors.text3),
+                            ),
+                            const SizedBox(height: 11),
+                            Material(
+                              color: AppColors.cream,
+                              borderRadius: BorderRadius.circular(14),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: _chooseOccurrenceTime,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 14),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.schedule_rounded,
+                                          color: AppColors.red, size: 20),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          '${MaterialLocalizations.of(context).formatMediumDate(_occurredAt)} · ${TimeOfDay.fromDateTime(_occurredAt).format(context)}',
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.text,
+                                          ),
+                                        ),
+                                      ),
+                                      const Icon(Icons.edit_outlined,
+                                          color: AppColors.text3, size: 18),
+                                    ],
                                   ),
                                 ),
                               ),

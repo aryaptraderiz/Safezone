@@ -385,6 +385,33 @@ SETUP_FIREBASE.md
 
 ---
 
+## 🚀 Deployment and Reproducibility
+
+SafeZone's production services remain managed by Firebase, Cloudinary, and
+Cloudflare Workers. The SafeBot Worker can also be started locally in Docker
+with a pinned Node.js/Wrangler toolchain so contributors can reproduce its
+runtime without installing Node.js or Wrangler on the host. Docker is a local
+development environment; the production Worker is still deployed to Cloudflare.
+
+```sh
+cd cloudflare
+copy .dev.vars.example .dev.vars   # Windows PowerShell
+# Add GROQ_API_KEY to .dev.vars, then:
+docker compose up --build
+```
+
+The container serves the Worker at `http://localhost:8787`. Keep `.dev.vars`
+private. See [cloudflare/README-Docker.md](cloudflare/README-Docker.md) for
+setup, Postman instructions, and the pinned tool versions.
+
+The GitHub Actions workflow `.github/workflows/publish-api-docs.yml` publishes
+the Swagger catalog to GitHub Pages when documentation changes reach `main`.
+Enable **Settings → Pages → Source → GitHub Actions** in the repository once.
+After the first successful workflow run, open
+`https://aryaptraderiz.github.io/Safezone/api/`.
+
+---
+
 ## 📦 Build Android
 
 ### Debug APK

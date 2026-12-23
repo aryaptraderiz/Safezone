@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import '../app_colors.dart';
 import '../services/laporan_service.dart';
+import '../services/risk_analysis_service.dart';
 import '../services/saved_location_service.dart';
 import '../models/laporan_model.dart';
 import '../models/saved_location_model.dart';
@@ -31,7 +32,7 @@ class MapScreen extends StatefulWidget {
   State<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> {
+class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   final MapController _mapController = MapController();
   final _fromCtrl = TextEditingController();
   final _toCtrl = TextEditingController();
@@ -39,7 +40,12 @@ class _MapScreenState extends State<MapScreen> {
   Timer? _suggestionDebounce;
   StreamSubscription<Position>? _positionSub;
   StreamSubscription<List<SavedLocationModel>>? _savedLocationSub;
+  Timer? _riskClockTimer;
   List<LaporanModel> _laporan = [];
+  List<CircleMarker> _riskCircles = const [];
+  List<Polyline> _riskRouteLines = const [];
+  RiskTimePeriod _selectedRiskPeriod =
+      RiskTimePeriodLabel.forDateTime(DateTime.now());
   List<SavedLocationModel> _savedLocations = [];
   List<_PlaceSuggestion> _suggestions = [];
   LaporanModel? _selectedLaporan;
@@ -71,8 +77,20 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _riskClockTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _syncRiskPeriodWithDeviceClock(),
+    );
     LaporanService.streamAll().listen((list) {
-      if (mounted) setState(() => _laporan = list);
+      if (mounted) {
+        setState(() {
+          _laporan = list;
+          _riskCircles = _buildRiskCircles(list, _selectedRiskPeriod);
+          _riskRouteLines =
+              _route == null ? const [] : _buildRiskRoutePolylines(_route!);
+        });
+      }
     });
     _savedLocationSub = SavedLocationService.streamAll().listen((list) {
       if (mounted) setState(() => _savedLocations = list);
@@ -81,6 +99,8 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _riskClockTimer?.cancel();
     _suggestionDebounce?.cancel();
     _positionSub?.cancel();
     _savedLocationSub?.cancel();
@@ -91,8 +111,210 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   List<LaporanModel> get _begalReports => _laporan
-      .where((l) => l.geoPoint != null && l.kategori.toLowerCase() == 'begal')
+      .where((l) =>
+          l.geoPoint != null &&
+          l.kategori.toLowerCase() == 'begal' &&
+          _selectedRiskPeriod.contains(l.occurredAt))
       .toList();
+
+  List<CircleMarker> _buildRiskCircles(
+    List<LaporanModel> reports,
+    RiskTimePeriod period,
+  ) {
+    final circles = <CircleMarker>[];
+    for (final report in reports) {
+      final geo = report.geoPoint;
+      if (geo == null || !period.contains(report.occurredAt)) continue;
+      final point = LatLng(geo.latitude, geo.longitude);
+      final estimate = RiskAnalysisService.estimate(
+        point: point,
+        reports: reports,
+        period: period,
+      );
+      if (estimate.band == RiskBand.noData) continue;
+      final opacity = switch (estimate.band) {
+        RiskBand.high => 0.22,
+        RiskBand.medium => 0.17,
+        RiskBand.low => 0.11,
+        RiskBand.noData => 0.0,
+      };
+      circles.add(CircleMarker(
+        point: point,
+        radius: RiskAnalysisService.bandwidthMeters,
+        useRadiusInMeter: true,
+        color: estimate.band.color.withValues(alpha: opacity),
+      ));
+    }
+    return circles;
+  }
+
+  List<Polyline> _buildRiskRoutePolylines(_SafeRoute route) {
+    if (route.points.length < 2) return const [];
+    final lines = <Polyline>[];
+    for (var i = 0; i < route.points.length - 1; i++) {
+      final start = route.points[i];
+      final end = route.points[i + 1];
+      final midpoint = LatLng(
+        (start.latitude + end.latitude) / 2,
+        (start.longitude + end.longitude) / 2,
+      );
+      final estimate = RiskAnalysisService.estimate(
+        point: midpoint,
+        reports: _laporan,
+        period: _selectedRiskPeriod,
+      );
+      lines.add(Polyline(
+        points: [start, end],
+        strokeWidth: 8,
+        color: estimate.band.color,
+        borderStrokeWidth: 2,
+        borderColor: Colors.white,
+      ));
+    }
+    return lines;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncRiskPeriodWithDeviceClock();
+    }
+  }
+
+  Future<void> _showRiskInfo() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.cream2,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.cream,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: const Icon(
+                      Icons.info_outline_rounded,
+                      color: AppColors.slate,
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Tentang risiko di peta',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: AppColors.text,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup informasi',
+                    onPressed: () => Navigator.pop(sheetContext),
+                    icon: const Icon(Icons.close_rounded),
+                    color: AppColors.text2,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Warna peta memperkirakan tingkat risiko dari laporan warga di sekitar lokasi dan ruas rute.',
+                style: GoogleFonts.plusJakartaSans(
+                  color: AppColors.text2,
+                  fontSize: 13,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _RiskInfoRow(
+                band: RiskBand.high,
+                title: 'Merah · indikasi tinggi',
+                detail:
+                    'Laporan berdekatan cukup banyak dan didukung konfirmasi.',
+              ),
+              _RiskInfoRow(
+                band: RiskBand.medium,
+                title: 'Kuning · indikasi sedang',
+                detail: 'Ada laporan yang perlu diperhatikan di area tersebut.',
+              ),
+              _RiskInfoRow(
+                band: RiskBand.low,
+                title: 'Hijau · indikasi rendah',
+                detail:
+                    'Data laporan yang tersedia menunjukkan indikasi lebih rendah.',
+              ),
+              _RiskInfoRow(
+                band: RiskBand.noData,
+                title: 'Abu-abu · data belum cukup',
+                detail:
+                    'Belum ada cukup laporan untuk memperkirakan risikonya.',
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.redLighter,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  'Analisis mengikuti jam lokal HP secara otomatis. Warna adalah indikasi dari laporan yang tersedia, bukan jaminan bahwa suatu tempat aman atau berbahaya.',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: AppColors.text2,
+                    fontSize: 12,
+                    height: 1.45,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _syncRiskPeriodWithDeviceClock() {
+    final period = RiskTimePeriodLabel.forDateTime(DateTime.now());
+    if (_selectedRiskPeriod == period) return;
+    final shouldRecalculateRoute = _route != null &&
+        _fromCtrl.text.trim().isNotEmpty &&
+        _toCtrl.text.trim().isNotEmpty;
+    setState(() {
+      _selectedRiskPeriod = period;
+      _riskCircles = _buildRiskCircles(_laporan, period);
+      _riskRouteLines =
+          _route == null ? const [] : _buildRiskRoutePolylines(_route!);
+    });
+    if (shouldRecalculateRoute) unawaited(_searchRoute());
+  }
 
   Future<void> _searchRoute() async {
     final from = _fromCtrl.text.trim();
@@ -117,7 +339,10 @@ class _MapScreenState extends State<MapScreen> {
       final end = _toPoint ?? await _geocode(to);
       final safeRoute = await _buildSafeRoute(start, end);
       if (!mounted) return;
-      setState(() => _route = safeRoute);
+      setState(() {
+        _route = safeRoute;
+        _riskRouteLines = _buildRiskRoutePolylines(safeRoute);
+      });
       _fitRoute(safeRoute.points);
     } catch (e) {
       if (mounted) {
@@ -650,7 +875,6 @@ class _MapScreenState extends State<MapScreen> {
   /// sebagai titik asal default ("Lokasi saya"). Kalau izin/GPS tidak ada,
   /// peta tetap di area default tanpa pesan error.
   Future<void> _locateOnStart() async {
-    unawaited(_startLocationStream());
     await _goToMyLocation(silent: true);
     final here = _currentPosition;
     if (!mounted || here == null) return;
@@ -659,15 +883,6 @@ class _MapScreenState extends State<MapScreen> {
         _fromCtrl.text = 'Lokasi saya';
         _fromPoint = here;
       });
-    }
-  }
-
-  Future<void> _startLocationStream() async {
-    try {
-      if (!await _ensureLocationPermission(silent: true)) return;
-      await _listenForPositionUpdates(accuracy: LocationAccuracy.medium);
-    } catch (error) {
-      debugPrint('Could not start location stream: $error');
     }
   }
 
@@ -714,15 +929,38 @@ class _MapScreenState extends State<MapScreen> {
   /// Ambil posisi GPS sekarang lalu arahkan kamera ke sana. Dipakai saat peta
   /// dibuka dan oleh tombol lokasi (target merah) di kanan bawah.
   Future<void> _goToMyLocation({bool silent = false}) async {
+    final known = _currentPosition;
+    if (known != null && mounted) {
+      _followUser = true;
+      _mapController.move(known, 17);
+    }
     if (_locating) return;
     _locating = true;
     try {
       final allowed = await _ensureLocationPermission(silent: silent);
       if (!allowed) return;
 
+      // Mulai stream setelah izin dipastikan supaya saat pertama membuka map
+      // tidak ada dua permintaan izin GPS yang berjalan bersamaan.
+      unawaited(_listenForPositionUpdates(accuracy: LocationAccuracy.medium));
+
+      // Pakai posisi cache dulu agar kamera langsung mendekat sambil menunggu
+      // pembacaan GPS terbaru.
+      if (_currentPosition == null) {
+        final lastKnown = await _readLastKnownPosition();
+        if (lastKnown != null && mounted) {
+          _followUser = true;
+          _updateCurrentPosition(lastKnown);
+          _mapController.move(
+            LatLng(lastKnown.latitude, lastKnown.longitude),
+            17,
+          );
+        }
+      }
+
       final pos = await _readDevicePosition();
       if (pos == null) {
-        if (!silent && mounted) {
+        if (!silent && mounted && _currentPosition == null) {
           _showRouteError(
             'Lokasi belum didapat. Pastikan izin lokasi aplikasi aktif, lalu coba lagi di area terbuka.',
           );
@@ -748,6 +986,25 @@ class _MapScreenState extends State<MapScreen> {
     } finally {
       _locating = false;
     }
+  }
+
+  Future<Position?> _readLastKnownPosition() async {
+    try {
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null) return lastKnown;
+    } catch (_) {
+      // Coba provider Android alternatif di bawah.
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        return await Geolocator.getLastKnownPosition(
+          forceAndroidLocationManager: true,
+        );
+      } catch (_) {
+        // Tidak ada cache lokasi; lanjutkan membaca fix baru.
+      }
+    }
+    return null;
   }
 
   Future<bool> _ensureLocationPermission({bool silent = false}) async {
@@ -835,6 +1092,7 @@ class _MapScreenState extends State<MapScreen> {
       final oldNav = _nav;
       setState(() {
         _route = fresh;
+        _riskRouteLines = _buildRiskRoutePolylines(fresh);
         _nav = _buildNavController(fresh);
       });
       oldNav?.dispose();
@@ -1433,6 +1691,8 @@ class _MapScreenState extends State<MapScreen> {
                 ),
                 children: [
                   const OpenStreetMapTileLayer(),
+                  if (_riskCircles.isNotEmpty)
+                    CircleLayer(circles: _riskCircles),
                   if (_route != null)
                     PolylineLayer(
                       polylines: [
@@ -1441,13 +1701,7 @@ class _MapScreenState extends State<MapScreen> {
                           strokeWidth: 13,
                           color: Colors.white,
                         ),
-                        Polyline(
-                          points: _route!.points,
-                          strokeWidth: 9,
-                          color: _route!.isSafer
-                              ? const Color(0xFF1A73E8)
-                              : AppColors.red,
-                        ),
+                        ..._riskRouteLines,
                       ],
                     ),
                   MarkerLayer(markers: _buildMarkers()),
@@ -1614,6 +1868,7 @@ class _MapScreenState extends State<MapScreen> {
                       onClear: () {
                         setState(() {
                           _route = null;
+                          _riskRouteLines = const [];
                           _routeError = null;
                           _suggestions = [];
                         });
@@ -1649,6 +1904,31 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        for (final band in [
+                          RiskBand.high,
+                          RiskBand.medium,
+                          RiskBand.low,
+                          RiskBand.noData,
+                        ])
+                          _RiskLegendItem(band: band),
+                        IconButton(
+                          tooltip: 'Informasi risiko peta',
+                          onPressed: _showRiskInfo,
+                          style: IconButton.styleFrom(
+                            foregroundColor: AppColors.slate,
+                            backgroundColor: Colors.white,
+                            minimumSize: const Size(40, 40),
+                          ),
+                          icon:
+                              const Icon(Icons.info_outline_rounded, size: 18),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1712,7 +1992,7 @@ class _MapScreenState extends State<MapScreen> {
                         : 30,
             right: 16,
             child: GestureDetector(
-              onTap: () => _goToMyLocation(),
+              onTapDown: (_) => unawaited(_goToMyLocation()),
               child: Container(
                 width: 44,
                 height: 44,
@@ -3270,6 +3550,95 @@ class _DangerPoint {
   final double distanceMeters;
 
   const _DangerPoint(this.point, this.laporan, this.distanceMeters);
+}
+
+class _RiskLegendItem extends StatelessWidget {
+  final RiskBand band;
+
+  const _RiskLegendItem({required this.band});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: band.color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          band.label,
+          style: GoogleFonts.plusJakartaSans(
+            color: const Color(0xFF475467),
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RiskInfoRow extends StatelessWidget {
+  final RiskBand band;
+  final String title;
+  final String detail;
+
+  const _RiskInfoRow({
+    required this.band,
+    required this.title,
+    required this.detail,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: band.color,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: AppColors.text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  detail,
+                  style: GoogleFonts.plusJakartaSans(
+                    color: AppColors.text2,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 enum _RouteFieldType { from, to }
