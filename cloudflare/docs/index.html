@@ -9,10 +9,11 @@
     <style>
       body { margin: 0; background: #1b1f20; color: #e8ebed; }
       .swagger-ui { color: #e8ebed; }
-      .swagger-ui .topbar { display: block; background: #292e30; padding: 8px 0; }
-      .swagger-ui .topbar .wrapper { max-width: 1120px; }
-      .swagger-ui .topbar .download-url-wrapper { display: none; }
-      .swagger-ui .topbar .link::after { content: "SafeZone API"; color: #fff; font-size: 19px; font-weight: 600; margin-left: 10px; vertical-align: middle; }
+      .brandbar { min-height: 74px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 10px max(calc((100vw - 1120px) / 2), 24px); background: #292e30; border-bottom: 1px solid #3b4143; }
+      .brand-mark { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: #73df28; color: #172116; font: 700 25px/1 ui-monospace, monospace; }
+      .brand-title { color: #fff; font: 400 29px/1.05 Arial, sans-serif; letter-spacing: -.5px; }
+      .brand-caption { color: #c4cacc; font: 11px/1.4 Arial, sans-serif; letter-spacing: .15px; }
+      .swagger-ui .topbar { display: none; }
       .swagger-ui .information-container { background: #1b1f20; }
       .swagger-ui .info { margin: 28px 0; }
       .swagger-ui .info .title, .swagger-ui .info p, .swagger-ui .info li,
@@ -22,7 +23,9 @@
       .swagger-ui label, .swagger-ui .parameter__name, .swagger-ui .parameter__type,
       .swagger-ui table thead tr th, .swagger-ui table thead tr td,
       .swagger-ui .response-col_status, .swagger-ui .response-col_description { color: #f1f3f4; }
-      .swagger-ui .opblock .opblock-summary-path { color: #f4f5f6 !important; }
+      .swagger-ui .opblock .opblock-summary-path,
+      .swagger-ui .opblock .opblock-summary-path a,
+      .swagger-ui .opblock .opblock-summary-path span { color: #f4f5f6 !important; }
       .swagger-ui .opblock-tag small { opacity: .9; }
       .swagger-ui .scheme-container { background: #202526; box-shadow: none; border-radius: 8px; }
       .swagger-ui .opblock-tag { border-bottom-color: #3a4143; }
@@ -35,6 +38,13 @@
     </style>
   </head>
   <body>
+    <header class="brandbar" aria-label="Swagger SafeZone API">
+      <div class="brand-mark" aria-hidden="true">{ }</div>
+      <div>
+        <div class="brand-title">Swagger</div>
+        <div class="brand-caption">SafeZone API Documentation</div>
+      </div>
+    </header>
     <div id="swagger-ui"></div>
     <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
     <script>
