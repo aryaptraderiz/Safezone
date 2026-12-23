@@ -12,17 +12,25 @@
       .swagger-ui .topbar { display: block; background: #292e30; padding: 8px 0; }
       .swagger-ui .topbar .wrapper { max-width: 1120px; }
       .swagger-ui .topbar .download-url-wrapper { display: none; }
+      .swagger-ui .topbar .link::after { content: "SafeZone API"; color: #fff; font-size: 19px; font-weight: 600; margin-left: 10px; vertical-align: middle; }
       .swagger-ui .information-container { background: #1b1f20; }
       .swagger-ui .info { margin: 28px 0; }
       .swagger-ui .info .title, .swagger-ui .info p, .swagger-ui .info li,
-      .swagger-ui .opblock-tag, .swagger-ui .opblock .opblock-summary-description,
+      .swagger-ui .opblock-tag, .swagger-ui .opblock-tag small,
+      .swagger-ui .opblock .opblock-summary-description,
+      .swagger-ui .opblock .opblock-summary-path, .swagger-ui .opblock .opblock-summary-path__deprecated,
       .swagger-ui label, .swagger-ui .parameter__name, .swagger-ui .parameter__type,
-      .swagger-ui table thead tr th, .swagger-ui table thead tr td { color: #e8ebed; }
+      .swagger-ui table thead tr th, .swagger-ui table thead tr td,
+      .swagger-ui .response-col_status, .swagger-ui .response-col_description { color: #f1f3f4; }
+      .swagger-ui .opblock .opblock-summary-path { color: #f4f5f6 !important; }
+      .swagger-ui .opblock-tag small { opacity: .9; }
       .swagger-ui .scheme-container { background: #202526; box-shadow: none; border-radius: 8px; }
       .swagger-ui .opblock-tag { border-bottom-color: #3a4143; }
       .swagger-ui section.models { border-color: #3a4143; }
       .swagger-ui .model-box, .swagger-ui .model { background: #24292b; color: #e8ebed; }
-      .swagger-ui input, .swagger-ui select, .swagger-ui textarea { background: #252a2c; color: #f3f4f5; border-color: #50585a; }
+      .swagger-ui input, .swagger-ui select, .swagger-ui textarea { background: #fff; color: #202426; border-color: #899194; }
+      .swagger-ui input::placeholder, .swagger-ui textarea::placeholder { color: #656d70; opacity: 1; }
+      .swagger-ui .opblock .opblock-summary-control:focus { outline: 2px solid #7fdbb5; }
       .swagger-ui .wrapper { max-width: 1120px; }
     </style>
   </head>
