@@ -1,23 +1,590 @@
 openapi: 3.0.3
 info:
-  title: SafeZone SafeBot API
+  title: SafeZone API Catalog
   version: 1.0.0
   description: >-
-    Kontrak HTTP untuk SafeBot. Endpoint memerlukan Firebase Authentication ID token.
-    Simpan token secara rahasia dan gunakan akun uji. Batas laju saat ini adalah
-    5 permintaan per pengguna per 60 detik dan 30 permintaan total per 60 detik.
+    Katalog endpoint yang dipakai SafeZone: Firebase Authentication, Cloud
+    Firestore, SafeBot, provider peta, dan Cloudinary. API eksternal memiliki
+    kuota, syarat, serta kredensial masing-masing. Isi key/token di kolom
+    Authorize atau parameter request; jangan masukkan kredensial sungguhan ke
+    file dokumentasi. Operasi DELETE menghapus dokumen secara permanen.
+tags:
+  - name: Firebase Auth
+    description: Daftar, login, refresh token, verifikasi email, reset sandi, dan profil Auth.
+  - name: Firestore
+    description: Data laporan, komentar, profil, saved locations, dan Safe Friend.
+  - name: SafeBot
+    description: Chatbot SafeZone melalui Cloudflare Worker; memerlukan Firebase ID token.
+  - name: Maps - Mapbox
+    description: Search Box, geocoding, directions, dan sample tile Mapbox.
+  - name: Maps - MapTiler
+    description: Reverse geocoding dan sample tile fallback MapTiler.
+  - name: Maps - OpenStreetMap
+    description: Photon/Nominatim search dan reverse geocoding fallback.
+  - name: Maps - OSRM
+    description: Routing fallback berbasis OpenStreetMap.
+  - name: Cloudinary
+    description: Upload foto/video memakai unsigned upload preset.
 servers:
+  - url: https://identitytoolkit.googleapis.com/v1
+    description: Firebase Authentication REST API
+  - url: https://firestore.googleapis.com/v1
+    description: Cloud Firestore REST API
   - url: https://safezone-chatbot.safezonebot.workers.dev
-    description: Cloudflare Workers development hostname yang diberikan untuk SafeZone
+    description: SafeBot production Worker
+  - url: http://localhost:8787
+    description: SafeBot local Worker via Docker Compose
 paths:
-  /:
+  /accounts:signUp:
     post:
-      operationId: sendSafeBotMessage
+      tags: [Firebase Auth]
+      summary: Daftar akun email dan password
+      operationId: registerEmailPassword
+      parameters:
+        - $ref: '#/components/parameters/FirebaseWebApiKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailPasswordRequest'
+            example:
+              email: user@example.com
+              password: change-me
+              returnSecureToken: true
+      responses:
+        '200':
+          description: Akun dibuat dan token sesi dikembalikan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirebaseAuthResponse'
+        '400':
+          $ref: '#/components/responses/FirebaseError'
+  /accounts:signInWithPassword:
+    post:
+      tags: [Firebase Auth]
+      summary: Login email dan password
+      operationId: loginEmailPassword
+      parameters:
+        - $ref: '#/components/parameters/FirebaseWebApiKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailPasswordRequest'
+            example:
+              email: user@example.com
+              password: change-me
+              returnSecureToken: true
+      responses:
+        '200':
+          description: Login berhasil.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirebaseAuthResponse'
+        '400':
+          $ref: '#/components/responses/FirebaseError'
+  /token:
+    post:
+      tags: [Firebase Auth]
+      summary: Perbarui Firebase ID token
+      operationId: refreshFirebaseToken
+      parameters:
+        - $ref: '#/components/parameters/FirebaseWebApiKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_type, refresh_token]
+              properties:
+                grant_type:
+                  type: string
+                  enum: [refresh_token]
+                refresh_token:
+                  type: string
+                  description: Refresh token Firebase; rahasiakan nilai ini.
+            example:
+              grant_type: refresh_token
+              refresh_token: REPLACE_WITH_REFRESH_TOKEN
+      responses:
+        '200':
+          description: Token baru diterbitkan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirebaseRefreshResponse'
+        '400':
+          $ref: '#/components/responses/FirebaseError'
+      servers:
+        - url: https://securetoken.googleapis.com/v1
+          description: Firebase Secure Token API
+  /accounts:sendOobCode:
+    post:
+      tags: [Firebase Auth]
+      summary: Kirim verifikasi email atau reset password
+      description: Pilih VERIFY_EMAIL untuk verifikasi; PASSWORD_RESET mengirim reset ke alamat email.
+      operationId: sendEmailActionCode
+      parameters:
+        - $ref: '#/components/parameters/FirebaseWebApiKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestType]
+              properties:
+                requestType:
+                  type: string
+                  enum: [VERIFY_EMAIL, PASSWORD_RESET]
+                idToken:
+                  type: string
+                  description: Wajib untuk VERIFY_EMAIL.
+                email:
+                  type: string
+                  format: email
+                  description: Wajib untuk PASSWORD_RESET.
+            examples:
+              verifyEmail:
+                summary: Verifikasi email akun aktif
+                value:
+                  requestType: VERIFY_EMAIL
+                  idToken: REPLACE_WITH_FIREBASE_ID_TOKEN
+              resetPassword:
+                summary: Kirim tautan reset password
+                value:
+                  requestType: PASSWORD_RESET
+                  email: user@example.com
+      responses:
+        '200':
+          description: Email tindakan berhasil diminta.
+        '400':
+          $ref: '#/components/responses/FirebaseError'
+  /accounts:lookup:
+    post:
+      tags: [Firebase Auth]
+      summary: Ambil profil Firebase Authentication
+      operationId: lookupFirebaseProfile
+      parameters:
+        - $ref: '#/components/parameters/FirebaseWebApiKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idToken]
+              properties:
+                idToken:
+                  type: string
+            example:
+              idToken: REPLACE_WITH_FIREBASE_ID_TOKEN
+      responses:
+        '200':
+          description: Profil Auth ditemukan.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuthUser'
+        '400':
+          $ref: '#/components/responses/FirebaseError'
+  /accounts:signInWithIdp:
+    post:
+      tags: [Firebase Auth]
+      summary: Login Google melalui Firebase
+      operationId: signInWithGoogleIdToken
+      parameters:
+        - $ref: '#/components/parameters/FirebaseWebApiKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [postBody, requestUri, returnSecureToken]
+              properties:
+                postBody:
+                  type: string
+                  description: Form-encoded id_token dan providerId.
+                  example: id_token=REPLACE_WITH_GOOGLE_ID_TOKEN&providerId=google.com
+                requestUri:
+                  type: string
+                  example: http://localhost
+                returnSecureToken:
+                  type: boolean
+            example:
+              postBody: id_token=REPLACE_WITH_GOOGLE_ID_TOKEN&providerId=google.com
+              requestUri: http://localhost
+              returnSecureToken: true
+      responses:
+        '200':
+          description: Kredensial Google ditukar dengan token Firebase.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirebaseAuthResponse'
+        '400':
+          $ref: '#/components/responses/FirebaseError'
+
+  /projects/{projectId}/databases/(default)/documents/laporan:
+    servers: [{ url: https://firestore.googleapis.com/v1 }]
+    get:
+      tags: [Firestore]
+      summary: Daftar laporan
+      operationId: listReports
+      security:
+        - FirebaseBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: pageSize
+          in: query
+          schema: { type: integer, default: 50, maximum: 1000 }
+      responses:
+        '200':
+          $ref: '#/components/responses/FirestoreDocumentList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+    post:
+      tags: [Firestore]
+      summary: Buat laporan dummy
+      description: Menulis satu dokumen baru. Gunakan data uji dan documentId unik.
+      operationId: createReport
+      security:
+        - FirebaseBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: documentId
+          in: query
+          required: false
+          schema: { type: string }
+          description: ID dokumen opsional; jika kosong Firestore membuat ID otomatis.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirestoreDocument'
+            example:
+              fields:
+                kategori: { stringValue: Begal }
+                deskripsi: { stringValue: DATA DUMMY POSTMAN }
+                lokasi: { stringValue: Alamat dummy }
+                uid: { stringValue: REPLACE_WITH_FIREBASE_UID }
+      responses:
+        '200':
+          $ref: '#/components/responses/FirestoreDocumentResponse'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+
+  /projects/{projectId}/databases/(default)/documents/laporan/{reportId}:
+    servers: [{ url: https://firestore.googleapis.com/v1 }]
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ReportId'
+    get:
+      tags: [Firestore]
+      summary: Ambil laporan berdasarkan ID
+      operationId: getReport
+      security:
+        - FirebaseBearer: []
+      responses:
+        '200':
+          $ref: '#/components/responses/FirestoreDocumentResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+    patch:
+      tags: [Firestore]
+      summary: Perbarui laporan
+      operationId: updateReport
+      security:
+        - FirebaseBearer: []
+      parameters:
+        - name: updateMask.fieldPaths
+          in: query
+          required: true
+          schema: { type: string, example: deskripsi }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirestoreDocument'
+            example:
+              fields:
+                deskripsi: { stringValue: Updated dummy }
+      responses:
+        '200':
+          $ref: '#/components/responses/FirestoreDocumentResponse'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+    delete:
+      tags: [Firestore]
+      summary: Hapus laporan permanen
+      description: Hanya pemilik laporan yang diizinkan oleh Firestore Rules. Penghapusan tidak dapat dipulihkan.
+      operationId: deleteReport
+      security:
+        - FirebaseBearer: []
+      responses:
+        '200':
+          description: Dokumen berhasil dihapus.
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /projects/{projectId}/databases/(default)/documents:runQuery:
+    servers: [{ url: https://firestore.googleapis.com/v1 }]
+    post:
+      tags: [Firestore]
+      summary: Jalankan query laporan atau Safe Friend
+      description: Pilih collection dan filter pada structuredQuery. Contoh kedua mengambil request Safe Friend masuk.
+      operationId: runFirestoreQuery
+      security:
+        - FirebaseBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [structuredQuery]
+              properties:
+                structuredQuery:
+                  type: object
+                  additionalProperties: true
+            examples:
+              latestReports:
+                summary: 20 laporan terbaru
+                value:
+                  structuredQuery:
+                    from: [{ collectionId: laporan }]
+                    orderBy: [{ field: { fieldPath: createdAt }, direction: DESCENDING }]
+                    limit: 20
+              incomingSafeFriendRequests:
+                summary: Request Safe Friend masuk untuk pengguna aktif
+                value:
+                  structuredQuery:
+                    from: [{ collectionId: safe_friend_requests }]
+                    where:
+                      fieldFilter:
+                        field: { fieldPath: recipientUid }
+                        op: EQUAL
+                        value: { stringValue: REPLACE_WITH_FIREBASE_UID }
+                    limit: 50
+      responses:
+        '200':
+          description: Hasil query Firestore.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+
+  /projects/{projectId}/databases/(default)/documents/laporan/{reportId}/komentar:
+    servers: [{ url: https://firestore.googleapis.com/v1 }]
+    post:
+      tags: [Firestore]
+      summary: Tambah komentar dummy
+      operationId: createReportComment
+      security:
+        - FirebaseBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ReportId'
+        - name: documentId
+          in: query
+          schema: { type: string, example: postman-test-comment }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirestoreDocument'
+            example:
+              fields:
+                uid: { stringValue: REPLACE_WITH_FIREBASE_UID }
+                isi: { stringValue: Komentar dummy }
+                suka: { integerValue: '0' }
+      responses:
+        '200':
+          $ref: '#/components/responses/FirestoreDocumentResponse'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+
+  /projects/{projectId}/databases/(default)/documents/users/{firebaseUid}:
+    servers: [{ url: https://firestore.googleapis.com/v1 }]
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/FirebaseUid'
+    get:
+      tags: [Firestore]
+      summary: Ambil dokumen profil pengguna
+      operationId: getUserProfile
+      description: Firebase UID harus sama dengan UID pada Firebase ID token sesuai Firestore Rules.
+      security:
+        - FirebaseBearer: []
+      responses:
+        '200':
+          $ref: '#/components/responses/FirestoreDocumentResponse'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Firestore]
+      summary: Perbarui flag berbagi lokasi Safe Friend
+      operationId: setSafeFriendSharing
+      security:
+        - FirebaseBearer: []
+      parameters:
+        - name: updateMask.fieldPaths
+          in: query
+          required: true
+          schema: { type: string, enum: [safeFriendSharingEnabled] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirestoreDocument'
+            example:
+              fields:
+                safeFriendSharingEnabled: { booleanValue: true }
+      responses:
+        '200':
+          $ref: '#/components/responses/FirestoreDocumentResponse'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+
+  /projects/{projectId}/databases/(default)/documents/users/{firebaseUid}/saved_locations:
+    servers: [{ url: https://firestore.googleapis.com/v1 }]
+    get:
+      tags: [Firestore]
+      summary: Daftar lokasi tersimpan pengguna
+      operationId: listSavedLocations
+      security:
+        - FirebaseBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/FirebaseUid'
+        - name: pageSize
+          in: query
+          schema: { type: integer, default: 50 }
+      responses:
+        '200':
+          $ref: '#/components/responses/FirestoreDocumentList'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+    post:
+      tags: [Firestore]
+      summary: Tambah lokasi tersimpan dummy
+      operationId: createSavedLocation
+      security:
+        - FirebaseBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/FirebaseUid'
+        - name: documentId
+          in: query
+          schema: { type: string, example: postman-test-location }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirestoreDocument'
+            example:
+              fields:
+                name: { stringValue: Rumah test }
+                address: { stringValue: Alamat dummy }
+                latitude: { doubleValue: -6.2 }
+                longitude: { doubleValue: 106.8 }
+      responses:
+        '200':
+          $ref: '#/components/responses/FirestoreDocumentResponse'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+
+  /projects/{projectId}/databases/(default)/documents/users/{firebaseUid}/saved_locations/{savedLocationId}:
+    servers: [{ url: https://firestore.googleapis.com/v1 }]
+    delete:
+      tags: [Firestore]
+      summary: Hapus lokasi tersimpan permanen
+      operationId: deleteSavedLocation
+      security:
+        - FirebaseBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/FirebaseUid'
+        - name: savedLocationId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Dokumen berhasil dihapus.
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /projects/{projectId}/databases/(default)/documents/safe_friend_locations/{friendUid}:
+    servers: [{ url: https://firestore.googleapis.com/v1 }]
+    get:
+      tags: [Firestore]
+      summary: Ambil lokasi Safe Friend
+      operationId: getSafeFriendLocation
+      description: Firestore Rules menentukan apakah pengguna yang login boleh melihat lokasi teman.
+      security:
+        - FirebaseBearer: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: friendUid
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          $ref: '#/components/responses/FirestoreDocumentResponse'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /:
+    servers:
+      - url: https://safezone-chatbot.safezonebot.workers.dev
+        description: Production Worker
+      - url: http://localhost:8787
+        description: Local Worker via Docker Compose
+    post:
+      tags: [SafeBot]
       summary: Kirim percakapan ke SafeBot
+      operationId: sendSafeBotMessage
       description: >-
-        Pesan terakhir harus berasal dari user. Maksimal 12 pesan, 1.800 karakter
-        per pesan, 7.000 karakter total, dan ukuran body 32 KiB. Worker meneruskan
-        permintaan ke model Qwen melalui Groq setelah autentikasi dan pembatasan laju.
+        Maksimal 12 pesan, 1.800 karakter per pesan, 7.000 karakter total, dan
+        body 32 KiB. Maksimum layanan: 5 pesan per pengguna per menit dan 30
+        pesan total per menit. Request valid dapat memakai kuota Groq.
       security:
         - FirebaseBearer: []
       requestBody:
@@ -32,76 +599,511 @@ paths:
                   content: Bagaimana cara membuat laporan warga?
       responses:
         '200':
-          description: Balasan SafeBot
+          description: Balasan SafeBot.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChatResponse'
-              example:
-                reply: Buka menu Lapor, lengkapi kategori, deskripsi, lokasi, lalu kirim.
-        '400':
-          description: JSON atau format pesan tidak valid
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Token tidak ada, tidak valid, atau sesi kedaluwarsa
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '405':
-          description: Metode selain POST tidak didukung
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '413':
-          description: Ukuran body melebihi batas
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+        '400': { $ref: '#/components/responses/WorkerError' }
+        '401': { $ref: '#/components/responses/WorkerError' }
+        '405': { $ref: '#/components/responses/WorkerError' }
+        '413': { $ref: '#/components/responses/WorkerError' }
         '429':
-          description: Batas permintaan tercapai
+          description: Batas laju tercapai.
           headers:
             Retry-After:
-              schema:
-                type: string
-              description: Perkiraan waktu tunggu dalam detik
+              schema: { type: string }
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '502':
-          description: Respons model tidak berisi balasan yang dapat digunakan
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '503':
-          description: Konfigurasi atau layanan AI sedang tidak tersedia
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '502': { $ref: '#/components/responses/WorkerError' }
+        '503': { $ref: '#/components/responses/WorkerError' }
     options:
-      operationId: chatbotCorsPreflight
-      summary: Pemeriksaan CORS browser
+      tags: [SafeBot]
+      summary: Pemeriksaan awal CORS SafeBot
+      operationId: safeBotCorsPreflight
+      responses:
+        '200': { description: Pemeriksaan awal CORS diterima. }
+
+  /search/searchbox/v1/suggest:
+    get:
+      tags: [Maps - Mapbox]
+      summary: Sarankan hasil pencarian Mapbox
+      operationId: mapboxSuggest
+      security:
+        - MapboxAccessToken: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+          example: Monas Jakarta
+        - name: session_token
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: language
+          in: query
+          schema: { type: string, default: id }
+        - name: country
+          in: query
+          schema: { type: string, default: id }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 5, maximum: 10 }
+        - name: proximity
+          in: query
+          description: longitude,latitude
+          schema: { type: string, example: '106.8272,-6.1754' }
       responses:
         '200':
-          description: Pemeriksaan awal CORS diterima
+          description: Daftar saran; simpan mapbox_id untuk endpoint retrieve.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '4XX': { $ref: '#/components/responses/ProviderError' }
+      servers: [{ url: https://api.mapbox.com }]
+
+  /search/searchbox/v1/retrieve/{mapboxId}:
+    get:
+      tags: [Maps - Mapbox]
+      summary: Ambil koordinat detail hasil Mapbox
+      operationId: mapboxRetrieve
+      security:
+        - MapboxAccessToken: []
+      parameters:
+        - name: mapboxId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: session_token
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Detail lokasi termasuk koordinat GeoJSON [longitude, latitude].
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '4XX': { $ref: '#/components/responses/ProviderError' }
+      servers: [{ url: https://api.mapbox.com }]
+
+  /geocoding/v5/mapbox.places/{coordinates}.json:
+    get:
+      tags: [Maps - Mapbox]
+      summary: Reverse geocode Mapbox
+      operationId: mapboxReverseGeocode
+      security:
+        - MapboxAccessToken: []
+      parameters:
+        - name: coordinates
+          in: path
+          required: true
+          description: longitude,latitude
+          schema: { type: string, example: '106.8272,-6.1754' }
+        - name: language
+          in: query
+          schema: { type: string, default: id }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 1 }
+      responses:
+        '200':
+          description: Fitur alamat terdekat.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '4XX': { $ref: '#/components/responses/ProviderError' }
+      servers: [{ url: https://api.mapbox.com }]
+
+  /directions/v5/mapbox/driving/{coordinates}:
+    get:
+      tags: [Maps - Mapbox]
+      summary: Hitung rute berkendara Mapbox
+      operationId: mapboxDrivingDirections
+      security:
+        - MapboxAccessToken: []
+      parameters:
+        - name: coordinates
+          in: path
+          required: true
+          description: Titik longitude,latitude dipisahkan titik koma.
+          schema: { type: string, example: '106.8272,-6.1754;106.8456,-6.2088' }
+        - name: overview
+          in: query
+          schema: { type: string, enum: [full, simplified, 'false'], default: full }
+        - name: geometries
+          in: query
+          schema: { type: string, enum: [geojson, polyline, polyline6], default: geojson }
+        - name: steps
+          in: query
+          schema: { type: boolean, default: true }
+      responses:
+        '200':
+          description: Rute dan langkah perjalanan.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '4XX': { $ref: '#/components/responses/ProviderError' }
+      servers: [{ url: https://api.mapbox.com }]
+
+  /styles/v1/{styleOwner}/{styleName}/tiles/256/{z}/{x}/{y}@2x:
+    get:
+      tags: [Maps - Mapbox]
+      summary: Ambil satu tile raster Mapbox
+      operationId: mapboxTileSample
+      security:
+        - MapboxAccessToken: []
+      parameters:
+        - name: styleOwner
+          in: path
+          required: true
+          schema: { type: string, example: mapbox }
+        - name: styleName
+          in: path
+          required: true
+          schema: { type: string, example: streets-v12 }
+        - { name: z, in: path, required: true, schema: { type: integer, example: 14 } }
+        - { name: x, in: path, required: true, schema: { type: integer, example: 13053 } }
+        - { name: y, in: path, required: true, schema: { type: integer, example: 8473 } }
+      responses:
+        '200':
+          description: Image tile.
+          content:
+            image/png: { schema: { type: string, format: binary } }
+        '4XX': { $ref: '#/components/responses/ProviderError' }
+      servers: [{ url: https://api.mapbox.com }]
+
+  /geocoding/{coordinates}.json:
+    get:
+      tags: [Maps - MapTiler]
+      summary: Reverse geocode MapTiler
+      operationId: maptilerReverseGeocode
+      security:
+        - MapTilerApiKey: []
+      parameters:
+        - name: coordinates
+          in: path
+          required: true
+          description: longitude,latitude
+          schema: { type: string, example: '106.8272,-6.1754' }
+        - name: language
+          in: query
+          schema: { type: string, default: id }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 1 }
+      responses:
+        '200':
+          description: Fitur alamat terdekat.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '4XX': { $ref: '#/components/responses/ProviderError' }
+      servers: [{ url: https://api.maptiler.com }]
+
+  /maps/{styleId}/{z}/{x}/{y}@2x.png:
+    get:
+      tags: [Maps - MapTiler]
+      summary: Ambil satu tile raster MapTiler
+      operationId: maptilerTileSample
+      security:
+        - MapTilerApiKey: []
+      parameters:
+        - name: styleId
+          in: path
+          required: true
+          schema: { type: string, example: streets-v2 }
+        - { name: z, in: path, required: true, schema: { type: integer, example: 14 } }
+        - { name: x, in: path, required: true, schema: { type: integer, example: 13053 } }
+        - { name: y, in: path, required: true, schema: { type: integer, example: 8473 } }
+      responses:
+        '200':
+          description: Image tile.
+          content:
+            image/png: { schema: { type: string, format: binary } }
+        '4XX': { $ref: '#/components/responses/ProviderError' }
+      servers: [{ url: https://api.maptiler.com }]
+
+  /api/:
+    get:
+      tags: [Maps - OpenStreetMap]
+      summary: Cari tempat dengan Photon
+      operationId: photonSearch
+      description: Fallback pencarian publik; hindari load test.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, example: Monas Jakarta } }
+        - { name: limit, in: query, schema: { type: integer, default: 5 } }
+        - { name: lang, in: query, schema: { type: string, default: id } }
+        - { name: lat, in: query, schema: { type: number, example: -6.1754 } }
+        - { name: lon, in: query, schema: { type: number, example: 106.8272 } }
+      responses:
+        '200':
+          description: FeatureCollection berisi saran tempat.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '4XX': { $ref: '#/components/responses/ProviderError' }
+      servers: [{ url: https://photon.komoot.io }]
+
+  /search:
+    get:
+      tags: [Maps - OpenStreetMap]
+      summary: Cari alamat dengan Nominatim
+      operationId: nominatimSearch
+      description: Fallback publik. Ikuti kebijakan penggunaan layanan dan hindari request berulang.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, example: Monas Jakarta } }
+        - { name: format, in: query, schema: { type: string, default: jsonv2 } }
+        - { name: limit, in: query, schema: { type: integer, default: 5 } }
+        - { name: addressdetails, in: query, schema: { type: integer, enum: [0, 1], default: 1 } }
+        - { name: countrycodes, in: query, schema: { type: string, default: id } }
+        - name: User-Agent
+          in: header
+          required: true
+          schema: { type: string, example: 'SafeZone/1.0 (safezone-app)' }
+      responses:
+        '200':
+          description: Daftar alamat yang cocok.
+          content:
+            application/json:
+              schema: { type: array, items: { type: object, additionalProperties: true } }
+        '4XX': { $ref: '#/components/responses/ProviderError' }
+      servers: [{ url: https://nominatim.openstreetmap.org }]
+
+  /reverse:
+    get:
+      tags: [Maps - OpenStreetMap]
+      summary: Reverse geocode Nominatim
+      operationId: nominatimReverse
+      description: Fallback publik. Ikuti kebijakan penggunaan layanan dan hindari request berulang.
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number, example: -6.1754 } }
+        - { name: lon, in: query, required: true, schema: { type: number, example: 106.8272 } }
+        - { name: format, in: query, schema: { type: string, default: jsonv2 } }
+        - { name: zoom, in: query, schema: { type: integer, default: 18 } }
+        - name: User-Agent
+          in: header
+          required: true
+          schema: { type: string, example: 'SafeZone/1.0 (safezone-app)' }
+      responses:
+        '200':
+          description: Alamat untuk koordinat.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '4XX': { $ref: '#/components/responses/ProviderError' }
+      servers: [{ url: https://nominatim.openstreetmap.org }]
+
+  /route/v1/driving/{coordinates}:
+    get:
+      tags: [Maps - OSRM]
+      summary: Hitung rute fallback dengan OSRM
+      operationId: osrmRoute
+      parameters:
+        - name: coordinates
+          in: path
+          required: true
+          description: Titik longitude,latitude dipisahkan titik koma.
+          schema: { type: string, example: '106.8272,-6.1754;106.8456,-6.2088' }
+        - { name: overview, in: query, schema: { type: string, default: full } }
+        - { name: geometries, in: query, schema: { type: string, default: geojson } }
+        - { name: steps, in: query, schema: { type: boolean, default: true } }
+      responses:
+        '200':
+          description: Rute OSRM.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '4XX': { $ref: '#/components/responses/ProviderError' }
+      servers: [{ url: https://router.project-osrm.org }]
+
+  /{resourceType}/upload:
+    post:
+      tags: [Cloudinary]
+      summary: Upload foto atau video unsigned
+      operationId: cloudinaryUpload
+      description: >-
+        Pilih resourceType image atau video. Wajib memakai unsigned upload
+        preset yang dibuat di Cloudinary; jangan masukkan API secret di sini.
+        Upload membuat aset baru dan dapat memakai kuota penyimpanan/bandwidth.
+      parameters:
+        - name: resourceType
+          in: path
+          required: true
+          schema: { type: string, enum: [image, video] }
+        - name: cloudName
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, upload_preset]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                upload_preset:
+                  type: string
+                  description: Nama unsigned upload preset.
+      responses:
+        '200':
+          description: Aset berhasil diunggah.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  public_id: { type: string }
+                  secure_url: { type: string, format: uri }
+                  resource_type: { type: string }
+                  bytes: { type: integer }
+        '400':
+          description: Preset, file, atau parameter upload tidak valid.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+      servers:
+        - url: https://api.cloudinary.com/v1_1/{cloudName}
+          variables:
+            cloudName:
+              default: REPLACE_WITH_CLOUD_NAME
+              description: Cloudinary cloud name.
+
 components:
+  parameters:
+    FirebaseWebApiKey:
+      name: key
+      in: query
+      required: true
+      description: Firebase Web API key milik project.
+      schema: { type: string }
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema: { type: string, default: safezone-app-32b62 }
+    ReportId:
+      name: reportId
+      in: path
+      required: true
+      schema: { type: string }
+    FirebaseUid:
+      name: firebaseUid
+      in: path
+      required: true
+      schema: { type: string }
   securitySchemes:
     FirebaseBearer:
       type: http
       scheme: bearer
       bearerFormat: Firebase ID token
-      description: >-
-        Masukkan Firebase Authentication ID token dari akun uji. Jangan tempelkan
-        password, refresh token, atau token akun pribadi pada dokumentasi publik.
+      description: Firebase ID token pengguna yang sedang login.
+    MapboxAccessToken:
+      type: apiKey
+      in: query
+      name: access_token
+      description: Public Mapbox access token yang sesuai untuk project.
+    MapTilerApiKey:
+      type: apiKey
+      in: query
+      name: key
+      description: MapTiler API key.
+  responses:
+    FirebaseError:
+      description: Firebase Auth menolak permintaan.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    FirestoreDocumentList:
+      description: Halaman dokumen Firestore.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              documents:
+                type: array
+                items: { $ref: '#/components/schemas/FirestoreDocument' }
+              nextPageToken: { type: string }
+    FirestoreDocumentResponse:
+      description: Dokumen Firestore.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/FirestoreDocument' }
+    Unauthorized:
+      description: Firebase ID token tidak ada atau tidak valid.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    PermissionDenied:
+      description: Firestore Rules menolak akses berdasarkan identitas atau kepemilikan.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: Dokumen tidak ditemukan.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    WorkerError:
+      description: SafeBot menolak request atau layanan sedang tidak tersedia.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    ProviderError:
+      description: Provider peta menolak request atau gagal memprosesnya.
+      content:
+        application/json:
+          schema: { type: object, additionalProperties: true }
   schemas:
+    EmailPasswordRequest:
+      type: object
+      required: [email, password, returnSecureToken]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password, writeOnly: true }
+        returnSecureToken: { type: boolean, enum: [true] }
+    FirebaseAuthResponse:
+      type: object
+      properties:
+        localId: { type: string, description: Firebase UID }
+        email: { type: string, format: email }
+        idToken: { type: string, description: Jangan publikasikan token ini. }
+        refreshToken: { type: string, description: Jangan publikasikan token ini. }
+        expiresIn: { type: string }
+        registered: { type: boolean }
+        displayName: { type: string }
+    FirebaseRefreshResponse:
+      type: object
+      properties:
+        user_id: { type: string }
+        id_token: { type: string }
+        refresh_token: { type: string }
+        expires_in: { type: string }
+        project_id: { type: string }
+    AuthUser:
+      type: object
+      properties:
+        localId: { type: string }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        emailVerified: { type: boolean }
+        photoUrl: { type: string, format: uri }
+    FirestoreDocument:
+      type: object
+      properties:
+        name: { type: string }
+        fields:
+          type: object
+          additionalProperties: true
+        createTime: { type: string, format: date-time }
+        updateTime: { type: string, format: date-time }
     ChatRequest:
       type: object
       required: [messages]
@@ -110,29 +1112,20 @@ components:
           type: array
           minItems: 1
           maxItems: 12
-          description: Riwayat percakapan; pesan terakhir wajib ber-role user.
-          items:
-            $ref: '#/components/schemas/ChatMessage'
+          items: { $ref: '#/components/schemas/ChatMessage' }
     ChatMessage:
       type: object
       required: [role, content]
       properties:
-        role:
-          type: string
-          enum: [user, assistant]
-        content:
-          type: string
-          minLength: 1
-          maxLength: 1800
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string, minLength: 1, maxLength: 1800 }
     ChatResponse:
       type: object
       required: [reply]
       properties:
-        reply:
-          type: string
+        reply: { type: string }
     ErrorResponse:
       type: object
-      required: [error]
       properties:
-        error:
-          type: string
+        error: { type: string }
+        message: { type: string }
