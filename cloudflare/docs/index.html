@@ -3,14 +3,26 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="dark" />
     <title>SafeZone API Catalog</title>
     <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
     <style>
-      body { margin: 0; background: #f8f7f4; }
-      .topbar { display: none; }
+      body { margin: 0; background: #1b1f20; color: #e8ebed; }
+      .swagger-ui { color: #e8ebed; }
+      .swagger-ui .topbar { display: block; background: #292e30; padding: 8px 0; }
+      .swagger-ui .topbar .wrapper { max-width: 1120px; }
+      .swagger-ui .topbar .download-url-wrapper { display: none; }
+      .swagger-ui .information-container { background: #1b1f20; }
       .swagger-ui .info { margin: 28px 0; }
-      .swagger-ui .scheme-container { box-shadow: none; border-radius: 12px; }
+      .swagger-ui .info .title, .swagger-ui .info p, .swagger-ui .info li,
+      .swagger-ui .opblock-tag, .swagger-ui .opblock .opblock-summary-description,
+      .swagger-ui label, .swagger-ui .parameter__name, .swagger-ui .parameter__type,
+      .swagger-ui table thead tr th, .swagger-ui table thead tr td { color: #e8ebed; }
+      .swagger-ui .scheme-container { background: #202526; box-shadow: none; border-radius: 8px; }
+      .swagger-ui .opblock-tag { border-bottom-color: #3a4143; }
+      .swagger-ui section.models { border-color: #3a4143; }
+      .swagger-ui .model-box, .swagger-ui .model { background: #24292b; color: #e8ebed; }
+      .swagger-ui input, .swagger-ui select, .swagger-ui textarea { background: #252a2c; color: #f3f4f5; border-color: #50585a; }
       .swagger-ui .wrapper { max-width: 1120px; }
     </style>
   </head>
